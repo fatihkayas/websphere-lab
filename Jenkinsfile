@@ -1,8 +1,15 @@
+
 pipeline {
     agent any
 
     tools {
         maven 'Maven3'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        timeout(time: 30, unit: 'MINUTES')
     }
 
     stages {
@@ -19,21 +26,26 @@ pipeline {
             }
         }
 
-stage('SAST - Semgrep') {
-    steps {
-        sh '''
-            docker run --rm \
-              --volumes-from jenkins:ro \
-              -w "$WORKSPACE" \
-              semgrep/semgrep \
-              semgrep scan --config=p/java --error .
-        '''
-    }
-}
+        stage('SAST - Semgrep') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      --volumes-from jenkins:ro \
+                      -w "$WORKSPACE" \
+                      semgrep/semgrep \
+                      semgrep scan --config=p/java --error .
+                '''
+            }
+        }
 
-        stage('Build & Test') {
+        stage('Build & Unit Tests') {
             steps {
                 sh 'mvn clean verify'
+            }
+            post {
+                always {
+                    junit 'target/surefire-reports/*.xml'
+                }
             }
         }
 
@@ -70,6 +82,7 @@ stage('SAST - Semgrep') {
                 ]) {
                     sh '''
                         set +x
+
                         curl -fsS \
                           -u "$NEXUS_USER:$NEXUS_PASS" \
                           --upload-file target/employees.war \
@@ -112,6 +125,20 @@ stage('SAST - Semgrep') {
                     sh 'curl -fsS http://websphere:9080/employees/list'
                 }
             }
+        }
+    }
+
+    post {
+        success {
+            echo 'Pipeline completed successfully.'
+        }
+
+        failure {
+            echo 'Pipeline failed. Check the failed stage and console logs.'
+        }
+
+        always {
+            echo "Build number: ${BUILD_NUMBER}"
         }
     }
 }
