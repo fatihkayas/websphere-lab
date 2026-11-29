@@ -6,9 +6,49 @@ pipeline {
     }
 
     stages {
+
+        stage('Secret Scanning - Gitleaks') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      --volumes-from jenkins:ro \
+                      -w "$WORKSPACE" \
+                      zricethezav/gitleaks:v8.30.1 \
+                      git . --redact --exit-code 1
+                '''
+            }
+        }
+
+stage('SAST - Semgrep') {
+    steps {
+        sh '''
+            docker run --rm \
+              --volumes-from jenkins:ro \
+              -w "$WORKSPACE" \
+              semgrep/semgrep \
+              semgrep scan --config=p/java --error .
+        '''
+    }
+}
+
         stage('Build & Test') {
             steps {
                 sh 'mvn clean verify'
+            }
+        }
+
+        stage('Vulnerability Scanning - Trivy') {
+            steps {
+                sh '''
+                    docker run --rm \
+                      --volumes-from jenkins:ro \
+                      -v trivy-cache:/root/.cache/trivy \
+                      -w "$WORKSPACE" \
+                      aquasec/trivy:0.76.2 \
+                      fs --scanners vuln,misconfig \
+                      --severity HIGH,CRITICAL \
+                      --exit-code 1 .
+                '''
             }
         }
 
